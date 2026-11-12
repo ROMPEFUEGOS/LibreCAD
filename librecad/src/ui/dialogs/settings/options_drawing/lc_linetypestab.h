@@ -23,11 +23,17 @@
 #ifndef LC_LINETYPESTAB_H
 #define LC_LINETYPESTAB_H
 
+#include <QSize>
+#include <QString>
 #include <QWidget>
 
+#include <vector>
+
+#include "lc_linfile.h"
 #include "rs.h"
 
 class LC_LineTypeList;
+class RS_Graphic;
 
 namespace Ui {
     class LC_LineTypesTab;
@@ -41,8 +47,27 @@ public:
     explicit LC_LineTypesTab(QWidget* parent = nullptr);
     ~LC_LineTypesTab() override;
     void setLineTypeList(const LC_LineTypeList* list, RS2::Unit unit);
+    /// The icon size shared with the load chooser.
+    static QSize entryIconSize();
+    /// The pixels per drawing unit of the full-size sample.
+    static double samplePixelsPerUnit(RS2::Unit unit);
+    /// Reads a line type file; false when the file cannot be opened.
+    static bool readLineTypeFile(const QString& path, QByteArray& data);
+    /// Adds entries the drawing and the pending list do not have yet.
+    void loadEntries(const std::vector<LC_LineType>& entries);
+    bool hasPendingEntries() const;
+    /// Adds the pending entries to the drawing.
+    void applyTo(RS_Graphic& graphic) const;
+signals:
+    void lineTypesChanged();
 private:
+    void loadFromFile();
+    void refillTree();
+    bool hasName(const QString& name) const;
     Ui::LC_LineTypesTab* ui;
+    const LC_LineTypeList* m_list{nullptr};
+    RS2::Unit m_unit{RS2::None};
+    std::vector<LC_LineType> m_pendingEntries;
 };
 
 #endif

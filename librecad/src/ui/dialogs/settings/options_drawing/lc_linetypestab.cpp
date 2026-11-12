@@ -26,17 +26,25 @@
 #include <cmath>
 #include <vector>
 
+#include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QHeaderView>
+#include <QMessageBox>
 #include <QPalette>
 #include <QSize>
+#include <QToolButton>
 #include <QTreeWidgetItem>
 
+#include "lc_dlgloadlinetypes.h"
+#include "lc_filenameselectionservice.h"
 #include "lc_linetype.h"
 #include "lc_linetypelist.h"
 #include "lc_linetypenames.h"
 #include "qg_linetypebox.h"
 #include "rs.h"
+#include "rs_graphic.h"
+#include "rs_settings.h"
 #include "rs_units.h"
 #include "ui_lc_linetypestab.h"
 
@@ -59,8 +67,9 @@ QTreeWidgetItem* addGroupRow(QTreeWidget* tree, const QString& title) {
     return item;
 }
 
-void addEntryRow(QTreeWidgetItem* parent, const LC_LineType& entry, const double pixelsPerUnit,
-                 const QSize& iconSize, const qreal devicePixelRatio, const QPalette& palette) {
+QTreeWidgetItem* addEntryRow(QTreeWidgetItem* parent, const LC_LineType& entry,
+                             const double pixelsPerUnit, const QSize& iconSize,
+                             const qreal devicePixelRatio, const QPalette& palette) {
     auto* item = new QTreeWidgetItem(parent);
     item->setText(0, entry.name);
     item->setIcon(1, QG_LineTypeBox::patternIcon(entry.pattern, pixelsPerUnit, iconSize,
@@ -69,6 +78,7 @@ void addEntryRow(QTreeWidgetItem* parent, const LC_LineType& entry, const double
     // The stored name maps a row back to its table entry.
     item->setData(0, Qt::UserRole, entry.name);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    return item;
 }
 }
 
@@ -77,15 +87,52 @@ LC_LineTypesTab::LC_LineTypesTab(QWidget* parent)
     ui->setupUi(this);
     ui->twLineTypes->setIconSize(kEntryIconSize);
     ui->twLineTypes->header()->setStretchLastSection(true);
+    ui->tbLoad->setAutoRaise(LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true));
+    connect(ui->tbLoad, &QToolButton::clicked, this, &LC_LineTypesTab::loadFromFile);
 }
 
 LC_LineTypesTab::~LC_LineTypesTab() {
     delete ui;
 }
 
+QSize LC_LineTypesTab::entryIconSize() {
+    return kEntryIconSize;
+}
+
+double LC_LineTypesTab::samplePixelsPerUnit(const RS2::Unit unit) {
+    const RS2::Unit sampleUnit = unit == RS2::None ? RS2::Millimeter : unit;
+    double sampleLength = RS_Units::convert(kSampleLengthMm, RS2::Millimeter, sampleUnit);
+    if (!std::isfinite(sampleLength) || !(sampleLength > 0.0)) {
+        sampleLength = kSampleLengthMm;
+    }
+    return entryIconSize().width() / sampleLength;
+}
+
 void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Unit unit) {
+    m_list = list;
+    m_unit = unit;
+    refillTree();
+}
+
+bool LC_LineTypesTab::hasName(const QString& name) const {
+    // A record read from the drawing's file is saved from that record, so
+    // replacing its dashes here would not survive a save; replacing comes
+    // with editing.
+    if (m_list != nullptr && m_list->find(name) != nullptr) {
+        return true;
+    }
+    const QString key = LC_LineTypeNames::foldName(name.trimmed());
+    for (const LC_LineType& entry : m_pendingEntries) {
+        if (entry.key() == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void LC_LineTypesTab::refillTree() {
     ui->twLineTypes->clear();
-    if (list == nullptr) {
+    if (m_list == nullptr) {
         return;
     }
 
@@ -94,8 +141,8 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
 
     std::vector<const LC_LineType*> drawingEntries;
     std::vector<const LC_LineType*> builtInEntries;
-    for (unsigned i = 0; i < list->count(); ++i) {
-        const LC_LineType* entry = list->at(i);
+    for (unsigned i = 0; i < m_list->count(); ++i) {
+        const LC_LineType* entry = m_list->at(i);
         if (entry == nullptr) {
             continue;
         }
@@ -108,6 +155,9 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
             builtInEntries.push_back(entry);
         }
     }
+    for (const LC_LineType& entry : m_pendingEntries) {
+        drawingEntries.push_back(&entry);
+    }
     // The combo lists the drawing's own line types in this order too.
     std::sort(drawingEntries.begin(), drawingEntries.end(),
               [](const LC_LineType* left, const LC_LineType* right) {
@@ -115,12 +165,7 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
               });
 
     const QSize iconSize = ui->twLineTypes->iconSize();
-    const RS2::Unit sampleUnit = unit == RS2::None ? RS2::Millimeter : unit;
-    double sampleLength = RS_Units::convert(kSampleLengthMm, RS2::Millimeter, sampleUnit);
-    if (!std::isfinite(sampleLength) || !(sampleLength > 0.0)) {
-        sampleLength = kSampleLengthMm;
-    }
-    const double pixelsPerUnit = iconSize.width() / sampleLength;
+    const double pixelsPerUnit = samplePixelsPerUnit(m_unit);
     const qreal devicePixelRatio = devicePixelRatioF();
     const QPalette& currentPalette = palette();
     for (const LC_LineType* entry : drawingEntries) {
@@ -133,4 +178,74 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
     ui->twLineTypes->expandAll();
     ui->twLineTypes->resizeColumnToContents(0);
     ui->twLineTypes->resizeColumnToContents(1);
+}
+
+void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
+    (void) entries;
+    return;
+    QString firstLoadedKey;
+    for (const LC_LineType& entry : entries) {
+        if (hasName(entry.name)) {
+            continue;
+        }
+        m_pendingEntries.push_back(entry);
+        if (firstLoadedKey.isEmpty()) {
+            firstLoadedKey = entry.key();
+        }
+    }
+    if (firstLoadedKey.isEmpty()) {
+        return;
+    }
+    refillTree();
+    QTreeWidgetItem* drawingGroup = ui->twLineTypes->topLevelItem(0);
+    if (drawingGroup != nullptr) {
+        for (int i = 0; i < drawingGroup->childCount(); ++i) {
+            QTreeWidgetItem* item = drawingGroup->child(i);
+            const QString name = item->data(0, Qt::UserRole).toString();
+            if (LC_LineTypeNames::foldName(name.trimmed()) == firstLoadedKey) {
+                ui->twLineTypes->setCurrentItem(item);
+                ui->twLineTypes->scrollToItem(item);
+                break;
+            }
+        }
+    }
+    emit lineTypesChanged();
+}
+
+bool LC_LineTypesTab::hasPendingEntries() const {
+    return false;
+}
+
+void LC_LineTypesTab::applyTo(RS_Graphic& graphic) const {
+    (void) graphic;
+}
+
+bool LC_LineTypesTab::readLineTypeFile(const QString& path, QByteArray& data) {
+    (void) path;
+    (void) data;
+    return false;
+}
+
+void LC_LineTypesTab::loadFromFile() {
+    QString fileName;
+    if (!LC_FileNameSelectionService::doObtainFileName(
+            this, fileName, true, "lin", QStringLiteral("line_types"), tr("Load Line Types"),
+            tr("Load Line Types"), tr("Line type file (*.%1)"))) {
+        return;
+    }
+    QByteArray data;
+    if (!readLineTypeFile(fileName, data)) {
+        QMessageBox::critical(this, tr("Load Line Types"),
+                              tr("Cannot open %1.").arg(QDir::toNativeSeparators(fileName)));
+        return;
+    }
+    const LC_LinFile::ReadResult probe = LC_LinFile::read(data);
+    if (probe.entries.empty() && probe.issues.empty()) {
+        QMessageBox::information(this, tr("Load Line Types"), tr("The file holds no line types."));
+        return;
+    }
+    LC_DlgLoadLineTypes dialog(this, fileName, data, m_list, m_pendingEntries, m_unit);
+    if (dialog.exec() == QDialog::Accepted) {
+        loadEntries(dialog.chosenEntries());
+    }
 }

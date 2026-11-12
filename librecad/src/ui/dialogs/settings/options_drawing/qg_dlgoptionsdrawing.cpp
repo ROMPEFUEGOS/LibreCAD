@@ -88,6 +88,10 @@ QG_DlgOptionsDrawing::QG_DlgOptionsDrawing(QWidget* parent)
     m_lineTypesTab = new LC_LineTypesTab(this);
     tabWidget->insertTab(tabWidget->indexOf(tabDims) + 1, m_lineTypesTab, tr("&Line Types"));
 
+    connect(m_lineTypesTab, &LC_LineTypesTab::lineTypesChanged, this, [this]() {
+        m_hasImportantModificationsToAskOnCancel = true;
+    });
+
     tabWidget->setCurrentIndex(0);
     init();
 }
@@ -1360,6 +1364,10 @@ bool QG_DlgOptionsDrawing::validateDimensionsTab() const {
     model->cleanup(false);
     m_graphic->updateDimensions(false);
     return true;
+}
+
+void QG_DlgOptionsDrawing::validateLineTypesTab() const {
+    m_lineTypesTab->applyTo(*m_graphic);
 }
 
 bool QG_DlgOptionsDrawing::validatePointsTab() const {

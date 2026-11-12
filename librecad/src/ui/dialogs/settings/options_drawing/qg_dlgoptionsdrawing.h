@@ -129,6 +129,7 @@ private:
     void setupVariablesTab() const;
     void _toRemove_validateDimsOld() const;
     bool validateDimensionsTab() const;
+    void validateLineTypesTab() const;
     bool validatePointsTab() const;
     void validateSplinesTab() const;
     void validateGridTab() const;

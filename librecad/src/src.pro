@@ -704,6 +704,7 @@ HEADERS += \
     ui/dialogs/settings/dimstyles/lc_dimstylestreemodel.h \
     ui/dialogs/settings/options_drawing/lc_dlgnewcustomvariable.h \
     ui/dialogs/settings/options_drawing/lc_dlgnewdimstyle.h \
+    ui/dialogs/settings/options_drawing/lc_dlgloadlinetypes.h \
     ui/dialogs/settings/options_drawing/lc_linetypestab.h \
     ui/dialogs/settings/options_drawing/lc_dimstylesexporter.h \
     ui/dialogs/settings/options_widget/lc_dlgiconssetup.h \
@@ -1160,6 +1161,7 @@ SOURCES += \
     ui/dialogs/settings/options_drawing/lc_dimstylesexporter.cpp \
     ui/dialogs/settings/options_drawing/lc_dlgnewcustomvariable.cpp \
     ui/dialogs/settings/options_drawing/lc_dlgnewdimstyle.cpp \
+    ui/dialogs/settings/options_drawing/lc_dlgloadlinetypes.cpp \
     ui/dialogs/settings/options_drawing/lc_linetypestab.cpp \
     ui/dialogs/settings/options_widget/lc_dlgiconssetup.cpp \
     ui/dialogs/file/export/layers/lc_layerexportoptions.cpp \
@@ -2405,6 +2407,7 @@ FORMS = ui/action_options/circle/lc_circle_by_arc_options_widget.ui \
        ui/dialogs/settings/options_device/lc_deviceoptions.ui \
        ui/dialogs/settings/options_drawing/lc_dlgnewcustomvariable.ui \
        ui/dialogs/settings/options_drawing/lc_dlgnewdimstyle.ui \
+       ui/dialogs/settings/options_drawing/lc_dlgloadlinetypes.ui \
        ui/dialogs/settings/options_drawing/lc_linetypestab.ui \
        ui/dialogs/settings/options_drawing/qg_dlgoptionsdrawing.ui \
        ui/dialogs/settings/dimstyles/dimstyle_manager/lc_dlgdimstylemanager.ui \
