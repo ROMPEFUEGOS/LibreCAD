@@ -1627,6 +1627,7 @@ void QG_DlgOptionsDrawing::validate() {
         _toRemove_validateDimsOld();
 #endif
         validateDimensionsTab();
+        validateLineTypesTab();
         validatePointsTab();
         validateMetaTab();
         validateUserTab();

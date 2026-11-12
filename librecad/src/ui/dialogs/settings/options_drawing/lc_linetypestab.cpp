@@ -181,8 +181,6 @@ void LC_LineTypesTab::refillTree() {
 }
 
 void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
-    (void) entries;
-    return;
     QString firstLoadedKey;
     for (const LC_LineType& entry : entries) {
         if (hasName(entry.name)) {
@@ -213,17 +211,22 @@ void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
 }
 
 bool LC_LineTypesTab::hasPendingEntries() const {
-    return false;
+    return !m_pendingEntries.empty();
 }
 
 void LC_LineTypesTab::applyTo(RS_Graphic& graphic) const {
-    (void) graphic;
+    for (const LC_LineType& entry : m_pendingEntries) {
+        graphic.addLineType(new LC_LineType(entry));
+    }
 }
 
 bool LC_LineTypesTab::readLineTypeFile(const QString& path, QByteArray& data) {
-    (void) path;
-    (void) data;
-    return false;
+    QFile file(path);
+    if (!file.open(QFile::ReadOnly)) {
+        return false;
+    }
+    data = file.readAll();
+    return true;
 }
 
 void LC_LineTypesTab::loadFromFile() {
