@@ -36,6 +36,7 @@
 #include <QToolButton>
 #include <QTreeWidgetItem>
 
+#include "lc_dlglinetypeeditor.h"
 #include "lc_dlgloadlinetypes.h"
 #include "lc_filenameselectionservice.h"
 #include "lc_linetype.h"
@@ -87,8 +88,18 @@ LC_LineTypesTab::LC_LineTypesTab(QWidget* parent)
     ui->setupUi(this);
     ui->twLineTypes->setIconSize(kEntryIconSize);
     ui->twLineTypes->header()->setStretchLastSection(true);
-    ui->tbLoad->setAutoRaise(LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true));
+    const bool autoRaise = LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true);
+    ui->tbNew->setAutoRaise(autoRaise);
+    ui->tbEdit->setAutoRaise(autoRaise);
+    ui->tbLoad->setAutoRaise(autoRaise);
+    connect(ui->tbNew, &QToolButton::clicked, this, &LC_LineTypesTab::newLineType);
+    connect(ui->tbEdit, &QToolButton::clicked, this, &LC_LineTypesTab::editCurrentLineType);
     connect(ui->tbLoad, &QToolButton::clicked, this, &LC_LineTypesTab::loadFromFile);
+    connect(ui->twLineTypes, &QTreeWidget::currentItemChanged, this,
+            &LC_LineTypesTab::updateEditEnabled);
+    connect(ui->twLineTypes, &QTreeWidget::itemDoubleClicked, this,
+            &LC_LineTypesTab::editCurrentLineType);
+    updateEditEnabled();
 }
 
 LC_LineTypesTab::~LC_LineTypesTab() {
@@ -208,6 +219,44 @@ void LC_LineTypesTab::refillTree() {
     ui->twLineTypes->expandAll();
     ui->twLineTypes->resizeColumnToContents(0);
     ui->twLineTypes->resizeColumnToContents(1);
+    updateEditEnabled();
+}
+
+bool LC_LineTypesTab::isEditableItem(const QTreeWidgetItem* item) const {
+    if (item == nullptr || item->parent() != ui->twLineTypes->topLevelItem(0)) {
+        return false;
+    }
+    const QString name = item->data(0, Qt::UserRole).toString();
+    return !name.isEmpty() && !LC_LineTypeList::isBuiltInName(name);
+}
+
+void LC_LineTypesTab::updateEditEnabled() const {
+    ui->tbEdit->setEnabled(isEditableItem(ui->twLineTypes->currentItem()));
+}
+
+void LC_LineTypesTab::newLineType() {
+    LC_DlgLineTypeEditor editor(this, m_list, m_pendingEntries, m_unit);
+    if (editor.exec() == QDialog::Accepted) {
+        loadEntries({editor.result()});
+    }
+}
+
+void LC_LineTypesTab::editCurrentLineType() {
+    const QTreeWidgetItem* item = ui->twLineTypes->currentItem();
+    if (!isEditableItem(item)) {
+        return;
+    }
+    const QString name = item->data(0, Qt::UserRole).toString();
+    const int index = pendingIndex(name);
+    const LC_LineType* entry = index >= 0 ? &m_pendingEntries[static_cast<std::size_t>(index)]
+                                           : (m_list != nullptr ? m_list->find(name) : nullptr);
+    if (entry == nullptr) {
+        return;
+    }
+    LC_DlgLineTypeEditor editor(this, m_list, m_pendingEntries, m_unit, entry);
+    if (editor.exec() == QDialog::Accepted) {
+        loadEntries({editor.result()});
+    }
 }
 
 void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {

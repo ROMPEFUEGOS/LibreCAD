@@ -33,6 +33,7 @@
 #include "rs.h"
 
 class LC_LineTypeList;
+class QTreeWidgetItem;
 class RS_Graphic;
 
 namespace Ui {
@@ -53,6 +54,7 @@ public:
     static double samplePixelsPerUnit(RS2::Unit unit);
     /// Reads a line type file; false when the file cannot be opened.
     static bool readLineTypeFile(const QString& path, QByteArray& data);
+    /// The sentence that says why a line type file issue refused a record.
     static QString issueReason(LC_LinFile::Issue::Kind kind);
     /// Adds new entries and replaces existing definitions; the latest wins.
     void loadEntries(const std::vector<LC_LineType>& entries);
@@ -63,6 +65,10 @@ signals:
     void lineTypesChanged();
 private:
     void loadFromFile();
+    void newLineType();
+    void editCurrentLineType();
+    void updateEditEnabled() const;
+    bool isEditableItem(const QTreeWidgetItem* item) const;
     void refillTree();
     int pendingIndex(const QString& name) const;
     Ui::LC_LineTypesTab* ui;
