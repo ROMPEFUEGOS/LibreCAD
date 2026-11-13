@@ -571,9 +571,16 @@ TEST_CASE("The tab loads new line types into its pending list",
 
     changedCount = 0;
     tab.loadEntries({pendingEntry(QStringLiteral("VENDOR_TAB"), {10.0, -5.0})});
-    CHECK(changedCount == 0);
+    CHECK(changedCount == 1);
+    drawingGroup = tree->topLevelItem(0);
+    REQUIRE(drawingGroup != nullptr);
+    CHECK(drawingGroup->childCount() == 3);
+    changedCount = 0;
     tab.loadEntries({pendingEntry(QStringLiteral("VENDOR_DOT"), {0.0, -5.0})});
-    CHECK(changedCount == 0);
+    CHECK(changedCount == 1);
+    drawingGroup = tree->topLevelItem(0);
+    REQUIRE(drawingGroup != nullptr);
+    CHECK(drawingGroup->childCount() == 3);
 }
 
 TEST_CASE("Drawing Preferences applies loaded line types on OK only",
@@ -658,4 +665,92 @@ TEST_CASE("The line types tab has a load button above its list",
         loadButton->mapTo(&tab, QPoint(0, loadButton->height())).y();
     const int treeTop = tree->mapTo(&tab, QPoint(0, 0)).y();
     CHECK(buttonBottom <= treeTop);
+}
+
+TEST_CASE("Loading an existing name replaces the drawing's definition",
+          "[gui][linetype][dialog]") {
+    (void)lc::test::application();
+    RS_Graphic graphic;
+    graphic.initForNewDocument();
+    addLineType(graphic, QStringLiteral("VENDOR_TAB"), {10.0, -5.0},
+                QStringLiteral("Tab marks"));
+    graphic.setModified(false);
+
+    LC_LineTypesTab tab;
+    tab.setLineTypeList(&graphic.getLineTypeList(), RS2::Millimeter);
+    auto* tree = tab.findChild<QTreeWidget*>(QStringLiteral("twLineTypes"));
+    REQUIRE(tree != nullptr);
+    QTreeWidgetItem* drawingGroup = tree->topLevelItem(0);
+    REQUIRE(drawingGroup != nullptr);
+    QTreeWidgetItem* row = childByText(drawingGroup, QStringLiteral("VENDOR_TAB"));
+    REQUIRE(row != nullptr);
+    const QImage before = iconImage(row->icon(1), tree->iconSize());
+
+    int changedCount = 0;
+    QObject::connect(&tab, &LC_LineTypesTab::lineTypesChanged, [&changedCount]() {
+        ++changedCount;
+    });
+    tab.loadEntries({pendingEntry(QStringLiteral("VENDOR_TAB"), {20.0, -10.0},
+                                  QStringLiteral("Wider tab marks"))});
+    CHECK(changedCount == 1);
+    drawingGroup = tree->topLevelItem(0);
+    row = childByText(drawingGroup, QStringLiteral("VENDOR_TAB"));
+    REQUIRE(row != nullptr);
+    CHECK(row->text(2) == QStringLiteral("Wider tab marks"));
+    const QImage after = iconImage(row->icon(1), tree->iconSize());
+    CHECK(before != after);
+
+    tab.applyTo(graphic);
+    const LC_LineType* changed = graphic.findLineType(QStringLiteral("VENDOR_TAB"));
+    REQUIRE(changed != nullptr);
+    CHECK(changed->pattern == std::vector<double>{20.0, -10.0});
+    CHECK(changed->description == QStringLiteral("Wider tab marks"));
+    CHECK(graphic.getLineTypeList().isModified());
+
+    tab.loadEntries({pendingEntry(QStringLiteral("VENDOR_TAB"), {30.0, -15.0},
+                                  QStringLiteral("Widest tab marks"))});
+    tab.applyTo(graphic);
+    const LC_LineType* latest = graphic.findLineType(QStringLiteral("VENDOR_TAB"));
+    REQUIRE(latest != nullptr);
+    CHECK(latest->pattern == std::vector<double>{30.0, -15.0});
+    CHECK(latest->description == QStringLiteral("Widest tab marks"));
+}
+
+TEST_CASE("A replaced line type survives a DXF save", "[gui][linetype][dialog]") {
+    (void)lc::test::application();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    RS_Graphic source;
+    source.initForNewDocument();
+    addLineType(source, QStringLiteral("VENDOR_TAB"), {10.0, -5.0},
+                QStringLiteral("Tab marks"));
+    const QString firstPath = dir.filePath(QStringLiteral("first.dxf"));
+    RS_FilterDXFRW filter;
+    REQUIRE(filter.fileExport(source, firstPath, RS2::FormatDXFRW));
+
+    RS_Graphic graphic;
+    graphic.initForNewDocument();
+    REQUIRE(filter.fileImport(graphic, firstPath, RS2::FormatDXFRW));
+    const LC_LineType* imported = graphic.findLineType(QStringLiteral("VENDOR_TAB"));
+    REQUIRE(imported != nullptr);
+    CHECK(imported->pattern == std::vector<double>{10.0, -5.0});
+
+    QG_DlgOptionsDrawing dialog;
+    dialog.setGraphic(&graphic);
+    auto* tab = dialog.findChild<LC_LineTypesTab*>();
+    REQUIRE(tab != nullptr);
+    tab->loadEntries({pendingEntry(QStringLiteral("VENDOR_TAB"), {20.0, -10.0},
+                                   QStringLiteral("Wider tab marks"))});
+    pressOk(dialog);
+
+    const QString secondPath = dir.filePath(QStringLiteral("second.dxf"));
+    REQUIRE(filter.fileExport(graphic, secondPath, RS2::FormatDXFRW));
+    RS_Graphic reloaded;
+    reloaded.initForNewDocument();
+    REQUIRE(filter.fileImport(reloaded, secondPath, RS2::FormatDXFRW));
+    const LC_LineType* saved = reloaded.findLineType(QStringLiteral("VENDOR_TAB"));
+    REQUIRE(saved != nullptr);
+    CHECK(saved->pattern == std::vector<double>{20.0, -10.0});
+    CHECK(saved->description == QStringLiteral("Wider tab marks"));
 }

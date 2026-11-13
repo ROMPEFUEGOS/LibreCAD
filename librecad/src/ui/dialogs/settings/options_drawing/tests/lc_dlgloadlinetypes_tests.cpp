@@ -166,10 +166,11 @@ TEST_CASE("The load chooser separates new, known and refused records",
     REQUIRE(knownGroup->childCount() == 1);
     QTreeWidgetItem* knownItem = knownGroup->child(0);
     CHECK(knownItem->text(0) == QStringLiteral("VENDOR_DOT"));
-    CHECK((knownItem->flags() & Qt::ItemIsEnabled) == 0);
-    CHECK((knownItem->flags() & Qt::ItemIsUserCheckable) == 0);
+    CHECK((knownItem->flags() & Qt::ItemIsEnabled) != 0);
+    CHECK((knownItem->flags() & Qt::ItemIsUserCheckable) != 0);
+    CHECK(knownItem->checkState(0) == Qt::Unchecked);
     CHECK(knownItem->toolTip(0) ==
-          QStringLiteral("The drawing keeps its own definition of this line type."));
+          QStringLiteral("Checked, the file's definition replaces the drawing's."));
 
     REQUIRE(issueGroup->childCount() == 2);
     CHECK(issueGroup->child(0)->text(0) == QStringLiteral("VENDOR_CPLX"));
@@ -260,47 +261,6 @@ TEST_CASE("The load chooser shows the start of a long line it cannot load",
     CHECK(text.size() < 200);
     CHECK(text.startsWith(QStringLiteral("is not part of a line type: ") + shown));
     CHECK(issues->child(0)->toolTip(2) == shown);
-}
-
-
-TEST_CASE("A known row's disabled picture follows its grey text",
-          "[gui][linetype][dialog]") {
-    (void)lc::test::application();
-    RS_Graphic graphic;
-    graphic.initForNewDocument();
-    addLineType(graphic, QStringLiteral("VENDOR_DOT"), {0.0, -5.0});
-
-    LC_DlgLoadLineTypes dialog(nullptr, QStringLiteral("/tmp/vendor.lin"), sampleData(),
-                               &graphic.getLineTypeList(), {}, RS2::Millimeter);
-    QTreeWidget* tree = lineTypesTree(dialog);
-    QTreeWidgetItem* knownGroup = groupByText(tree, QStringLiteral("Already in this drawing"));
-    REQUIRE(knownGroup != nullptr);
-    REQUIRE(knownGroup->childCount() == 1);
-    const QIcon icon = knownGroup->child(0)->icon(1);
-    const QSize size = tree->iconSize();
-    const qreal ratio = tree->devicePixelRatioF();
-    if (std::abs(ratio - qRound(ratio)) > 0.001) {
-        SKIP("the picture is not drawn in whole device pixels");
-    }
-    const QImage normal =
-        icon.pixmap(size, ratio, QIcon::Normal).toImage().convertToFormat(QImage::Format_ARGB32);
-    const QImage disabled =
-        icon.pixmap(size, ratio, QIcon::Disabled).toImage().convertToFormat(QImage::Format_ARGB32);
-    const auto meanLit = [](const QImage& image) {
-        double sum = 0.0;
-        int count = 0;
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                const QColor pixel = image.pixelColor(x, y);
-                if (pixel.alpha() > 32) {
-                    sum += (pixel.red() + pixel.green() + pixel.blue()) / 3.0;
-                    ++count;
-                }
-            }
-        }
-        return count > 0 ? sum / count : 0.0;
-    };
-    CHECK(meanLit(disabled) > meanLit(normal));
 }
 
 
@@ -414,4 +374,43 @@ TEST_CASE("An inch reading moves an out-of-range value to BadNumber",
     CHECK(issues->child(0)->text(0) == QStringLiteral("VENDOR_BIG"));
     CHECK(issues->child(0)->text(2).contains(QStringLiteral("not a number")));
     CHECK(dialog.chosenEntries().empty());
+}
+
+
+TEST_CASE("A known row can be checked as a replacement",
+          "[gui][linetype][dialog]") {
+    (void)lc::test::application();
+    RS_Graphic graphic;
+    graphic.initForNewDocument();
+    addLineType(graphic, QStringLiteral("VENDOR_DOT"), {0.0, -5.0});
+
+    LC_DlgLoadLineTypes dialog(nullptr, QStringLiteral("/tmp/vendor.lin"), sampleData(),
+                               &graphic.getLineTypeList(), {}, RS2::Millimeter);
+    QTreeWidget* tree = lineTypesTree(dialog);
+    QTreeWidgetItem* knownGroup = groupByText(tree, QStringLiteral("Already in this drawing"));
+    REQUIRE(knownGroup != nullptr);
+    REQUIRE(knownGroup->childCount() == 1);
+    QTreeWidgetItem* knownItem = knownGroup->child(0);
+    CHECK(knownItem->checkState(0) == Qt::Unchecked);
+
+    button(dialog, "tbSelectAll")->click();
+    CHECK(knownItem->checkState(0) == Qt::Unchecked);
+
+    knownItem->setCheckState(0, Qt::Checked);
+    const std::vector<LC_LineType> chosen = dialog.chosenEntries();
+    REQUIRE(chosen.size() == 3);
+    CHECK(chosen.at(0).name == QStringLiteral("VENDOR_TAB"));
+    CHECK(chosen.at(1).name == QStringLiteral("VENDOR_DOT"));
+    CHECK(chosen.at(2).name == QStringLiteral("VENDOR_DASHDOT"));
+
+    button(dialog, "tbClearAll")->click();
+    CHECK(knownItem->checkState(0) == Qt::Unchecked);
+    CHECK(dialog.chosenEntries().empty());
+    CHECK_FALSE(buttonBox(dialog)->button(QDialogButtonBox::Ok)->isEnabled());
+
+    knownItem->setCheckState(0, Qt::Checked);
+    const std::vector<LC_LineType> replacement = dialog.chosenEntries();
+    REQUIRE(replacement.size() == 1);
+    CHECK(replacement.front().name == QStringLiteral("VENDOR_DOT"));
+    CHECK(buttonBox(dialog)->button(QDialogButtonBox::Ok)->isEnabled());
 }
