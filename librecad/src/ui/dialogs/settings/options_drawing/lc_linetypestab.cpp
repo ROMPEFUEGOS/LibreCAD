@@ -85,9 +85,30 @@ QTreeWidgetItem* addEntryRow(QTreeWidgetItem* parent, const LC_LineType& entry,
 }
 }
 
+void LC_LineTypesTab::setUsedLineTypeNames(const std::vector<QString>& names) {
+    (void) names;
+}
+
+bool LC_LineTypesTab::removeLineType(const QString& name) {
+    (void) name;
+    return false;
+}
+
+bool LC_LineTypesTab::renameLineType(const QString& oldName, const QString& newName,
+                                     QString* error) {
+    (void) oldName;
+    (void) newName;
+    if (error != nullptr) {
+        error->clear();
+    }
+    return false;
+}
+
 LC_LineTypesTab::LC_LineTypesTab(QWidget* parent)
     : QWidget(parent), ui(new Ui::LC_LineTypesTab) {
     ui->setupUi(this);
+    ui->tbRemove->setEnabled(false);
+    ui->tbRename->setEnabled(false);
     ui->twLineTypes->setIconSize(kEntryIconSize);
     ui->twLineTypes->header()->setStretchLastSection(true);
     const bool autoRaise = LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true);

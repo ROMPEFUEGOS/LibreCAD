@@ -23,6 +23,10 @@
 #ifndef LC_LINETYPESTAB_H
 #define LC_LINETYPESTAB_H
 
+#include <QHash>
+#include <QSet>
+#include <QHash>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QWidget>
@@ -48,6 +52,8 @@ public:
     explicit LC_LineTypesTab(QWidget* parent = nullptr);
     ~LC_LineTypesTab() override;
     void setLineTypeList(const LC_LineTypeList* list, RS2::Unit unit);
+    /// Names the drawing uses; their rows cannot be renamed or removed.
+    void setUsedLineTypeNames(const std::vector<QString>& names);
     /// The icon size shared with the load chooser.
     static QSize entryIconSize();
     /// The pixels per drawing unit of the full-size sample.
@@ -65,7 +71,11 @@ public:
     /// Adds new entries and replaces existing definitions; the latest wins.
     void loadEntries(const std::vector<LC_LineType>& entries);
     bool hasPendingEntries() const;
-    /// Adds the pending entries to the drawing.
+    /// Drops a pending new entry or marks a table entry for removal.
+    bool removeLineType(const QString& name);
+    /// Renames a pending new entry or marks a table entry for renaming.
+    bool renameLineType(const QString& oldName, const QString& newName, QString* error);
+    /// Adds, redefines, renames and removes the pending changes in the drawing.
     void applyTo(RS_Graphic& graphic) const;
 signals:
     void lineTypesChanged();
@@ -73,15 +83,25 @@ private:
     void loadFromFile();
     void exportLineTypes();
     void updateExportEnabled() const;
+    void updateRowActions() const;
+    void removeCurrentLineType();
+    void renameCurrentLineType();
     void newLineType();
     void editCurrentLineType();
     void updateEditEnabled() const;
     bool isEditableItem(const QTreeWidgetItem* item) const;
+    bool isUnusedDrawingItem(const QTreeWidgetItem* item) const;
+    QString tableKeyForDisplayed(const QString& name) const;
     void refillTree();
     int pendingIndex(const QString& name) const;
+    QString nameError(const QString& name, const QString& oldKey) const;
     Ui::LC_LineTypesTab* ui;
     const LC_LineTypeList* m_list{nullptr};
     RS2::Unit m_unit{RS2::None};
+    QSet<QString> m_usedKeys;
+    QSet<QString> m_pendingRemovals;
+    QHash<QString, QString> m_pendingRenames;
+    QSet<QString> m_pendingNewKeys;
     std::vector<LC_LineType> m_pendingEntries;
 };
 
