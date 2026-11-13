@@ -147,6 +147,19 @@ QString LC_LineTypesTab::issueReason(const LC_LinFile::Issue::Kind kind) {
     return QString();
 }
 
+std::vector<LC_LineType> LC_LineTypesTab::drawingRows() const {
+    return {};
+}
+
+bool LC_LineTypesTab::writeLineTypeFile(const QString& path,
+                                        const std::vector<LC_LineType>& entries,
+                                        std::vector<LC_LinFile::Issue>* issues) {
+    (void) path;
+    (void) entries;
+    (void) issues;
+    return false;
+}
+
 void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Unit unit) {
     m_list = list;
     m_unit = unit;

@@ -56,6 +56,10 @@ public:
     static bool readLineTypeFile(const QString& path, QByteArray& data);
     /// The sentence that says why a line type file issue refused a record.
     static QString issueReason(LC_LinFile::Issue::Kind kind);
+    static bool writeLineTypeFile(const QString& path,
+                                  const std::vector<LC_LineType>& entries,
+                                  std::vector<LC_LinFile::Issue>* issues);
+    std::vector<LC_LineType> drawingRows() const;
     /// Adds new entries and replaces existing definitions; the latest wins.
     void loadEntries(const std::vector<LC_LineType>& entries);
     bool hasPendingEntries() const;

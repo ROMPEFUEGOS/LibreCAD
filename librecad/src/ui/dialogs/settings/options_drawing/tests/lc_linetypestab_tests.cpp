@@ -891,3 +891,89 @@ TEST_CASE("The tab creates and edits line types through the editor",
     CHECK(edited->description == QStringLiteral("Wider tab marks"));
     CHECK(graphic.findLineType(QStringLiteral("VENDOR_NEW")) != nullptr);
 }
+
+TEST_CASE("The tab lists its drawing rows and enables export while any exist",
+          "[gui][linetype][dialog]") {
+    (void)lc::test::application();
+    RS_Graphic emptyGraphic;
+    emptyGraphic.initForNewDocument();
+    LC_LineTypesTab emptyTab;
+    emptyTab.setLineTypeList(&emptyGraphic.getLineTypeList(), RS2::Millimeter);
+    auto* emptyExport = emptyTab.findChild<QToolButton*>(QStringLiteral("tbExport"));
+    REQUIRE(emptyExport != nullptr);
+    CHECK_FALSE(emptyExport->isEnabled());
+
+    RS_Graphic graphic;
+    graphic.initForNewDocument();
+    addLineType(graphic, QStringLiteral("VENDOR_TAB"), {10.0, -5.0},
+                QStringLiteral("Tab marks"));
+    LC_LineTypesTab tab;
+    tab.setLineTypeList(&graphic.getLineTypeList(), RS2::Millimeter);
+    auto* exportButton = tab.findChild<QToolButton*>(QStringLiteral("tbExport"));
+    REQUIRE(exportButton != nullptr);
+    CHECK(exportButton->isEnabled());
+
+    tab.loadEntries({pendingEntry(QStringLiteral("VENDOR_TAB"), {20.0, -10.0},
+                                  QStringLiteral("Wider tab marks")),
+                     pendingEntry(QStringLiteral("VENDOR_NEW"), {30.0, -15.0},
+                                  QStringLiteral("New vendor line"))});
+    const std::vector<LC_LineType> rows = tab.drawingRows();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows.at(0).name == QStringLiteral("VENDOR_NEW"));
+    CHECK(rows.at(0).pattern == std::vector<double>{30.0, -15.0});
+    CHECK(rows.at(1).name == QStringLiteral("VENDOR_TAB"));
+    CHECK(rows.at(1).pattern == std::vector<double>{20.0, -10.0});
+    CHECK(rows.at(1).description == QStringLiteral("Wider tab marks"));
+
+    auto* tree = tab.findChild<QTreeWidget*>(QStringLiteral("twLineTypes"));
+    REQUIRE(tree != nullptr);
+    QTreeWidgetItem* drawingGroup = tree->topLevelItem(0);
+    REQUIRE(drawingGroup != nullptr);
+    REQUIRE(drawingGroup->childCount() == static_cast<int>(rows.size()));
+    for (int i = 0; i < drawingGroup->childCount(); ++i) {
+        CHECK(drawingGroup->child(i)->text(0) == rows.at(static_cast<std::size_t>(i)).name);
+    }
+}
+
+TEST_CASE("writeLineTypeFile writes the entries and reports what it leaves out",
+          "[gui][linetype][dialog]") {
+    (void)lc::test::application();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("vendor.lin"));
+    const std::vector<LC_LineType> entries{
+        pendingEntry(QStringLiteral("VENDOR_TAB"), {10.0, -5.0},
+                     QStringLiteral("Tab marks")),
+        pendingEntry(QStringLiteral("VENDOR_DASHDOT"), {20.0, -5.0, 0.0, -5.0}),
+    };
+    std::vector<LC_LinFile::Issue> issues;
+    REQUIRE(LC_LineTypesTab::writeLineTypeFile(path, entries, &issues));
+    CHECK(issues.empty());
+
+    QFile file(path);
+    REQUIRE(file.open(QFile::ReadOnly));
+    const LC_LinFile::ReadResult result = LC_LinFile::read(file.readAll());
+    file.close();
+    REQUIRE(result.entries.size() == 2);
+    CHECK(result.entries.at(0).name == QStringLiteral("VENDOR_TAB"));
+    CHECK(result.entries.at(0).pattern == std::vector<double>{10.0, -5.0});
+    CHECK(result.entries.at(0).description == QStringLiteral("Tab marks"));
+    CHECK(result.entries.at(1).name == QStringLiteral("VENDOR_DASHDOT"));
+    CHECK(result.entries.at(1).pattern == std::vector<double>{20.0, -5.0, 0.0, -5.0});
+
+    const std::vector<LC_LineType> withBadName{
+        pendingEntry(QStringLiteral("VENDOR_BAD") + QChar(0x01), {1.0, -1.0}),
+    };
+    std::vector<LC_LinFile::Issue> badIssues;
+    const QString badPath = dir.filePath(QStringLiteral("bad.lin"));
+    CHECK(LC_LineTypesTab::writeLineTypeFile(badPath, withBadName, &badIssues));
+    REQUIRE(badIssues.size() == 1);
+    CHECK(badIssues.front().name.startsWith(QStringLiteral("VENDOR_BAD")));
+    QFile badFile(badPath);
+    REQUIRE(badFile.open(QFile::ReadOnly));
+    CHECK_FALSE(badFile.readAll().contains("VENDOR_BAD"));
+    badFile.close();
+
+    CHECK_FALSE(LC_LineTypesTab::writeLineTypeFile(
+        dir.filePath(QStringLiteral("missing/vendor.lin")), entries, nullptr));
+}
