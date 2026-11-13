@@ -59,7 +59,6 @@ private slots:
 private:
     void readFile();
     void fillTree(const QHash<QString, bool>& checkStates);
-    QString reasonFor(LC_LinFile::Issue::Kind kind) const;
     RS2::Unit fileUnit() const;
     Ui::LC_DlgLoadLineTypes* ui;
     QByteArray m_data;

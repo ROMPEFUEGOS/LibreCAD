@@ -108,6 +108,34 @@ double LC_LineTypesTab::samplePixelsPerUnit(const RS2::Unit unit) {
     return entryIconSize().width() / sampleLength;
 }
 
+QString LC_LineTypesTab::issueReason(const LC_LinFile::Issue::Kind kind) {
+    switch (kind) {
+        case LC_LinFile::Issue::Kind::UnknownLine:
+            return tr("is not part of a line type");
+        case LC_LinFile::Issue::Kind::MissingPattern:
+            return tr("has no line of dashes");
+        case LC_LinFile::Issue::Kind::OrphanPattern:
+            return tr("is a line of dashes without a name");
+        case LC_LinFile::Issue::Kind::BadNumber:
+            return tr("holds a value that is not a number");
+        case LC_LinFile::Issue::Kind::FirstElementNotDash:
+            return tr("starts with a gap");
+        case LC_LinFile::Issue::Kind::CannotDraw:
+            return tr("draws nothing");
+        case LC_LinFile::Issue::Kind::TooManyElements:
+            return tr("has more dashes and gaps than LibreCAD draws");
+        case LC_LinFile::Issue::Kind::ComplexElement:
+            return tr("holds text or shapes, which LibreCAD cannot draw");
+        case LC_LinFile::Issue::Kind::InvalidName:
+            return tr("is not a name a line type can have");
+        case LC_LinFile::Issue::Kind::BuiltInName:
+            return tr("is the name of a line type LibreCAD has built in");
+        case LC_LinFile::Issue::Kind::DuplicateName:
+            return tr("repeats a name the file already has");
+    }
+    return QString();
+}
+
 void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Unit unit) {
     m_list = list;
     m_unit = unit;

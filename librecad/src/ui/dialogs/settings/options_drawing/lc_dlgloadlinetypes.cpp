@@ -192,7 +192,7 @@ void LC_DlgLoadLineTypes::fillTree(const QHash<QString, bool>& checkStates) {
         const QString text = cappedIssueText(issue.text);
         item->setText(0, issue.name.isEmpty() ? tr("Line %1").arg(issue.line)
                                               : cappedIssueText(issue.name));
-        QString reasonText = reasonFor(issue.kind);
+        QString reasonText = LC_LineTypesTab::issueReason(issue.kind);
         if (!text.isEmpty() &&
             (issue.kind == LC_LinFile::Issue::Kind::BadNumber ||
              issue.kind == LC_LinFile::Issue::Kind::UnknownLine ||
@@ -260,30 +260,4 @@ void LC_DlgLoadLineTypes::updateOk() {
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(checked > 0);
 }
 
-QString LC_DlgLoadLineTypes::reasonFor(const LC_LinFile::Issue::Kind kind) const {
-    switch (kind) {
-        case LC_LinFile::Issue::Kind::UnknownLine:
-            return tr("is not part of a line type");
-        case LC_LinFile::Issue::Kind::MissingPattern:
-            return tr("has no line of dashes");
-        case LC_LinFile::Issue::Kind::OrphanPattern:
-            return tr("is a line of dashes without a name");
-        case LC_LinFile::Issue::Kind::BadNumber:
-            return tr("holds a value that is not a number");
-        case LC_LinFile::Issue::Kind::FirstElementNotDash:
-            return tr("starts with a gap");
-        case LC_LinFile::Issue::Kind::CannotDraw:
-            return tr("draws nothing");
-        case LC_LinFile::Issue::Kind::TooManyElements:
-            return tr("has more dashes and gaps than LibreCAD draws");
-        case LC_LinFile::Issue::Kind::ComplexElement:
-            return tr("holds text or shapes, which LibreCAD cannot draw");
-        case LC_LinFile::Issue::Kind::InvalidName:
-            return tr("is not a name a line type can have");
-        case LC_LinFile::Issue::Kind::BuiltInName:
-            return tr("is the name of a line type LibreCAD has built in");
-        case LC_LinFile::Issue::Kind::DuplicateName:
-            return tr("repeats a name the file already has");
-    }
-    return QString();
-}
+

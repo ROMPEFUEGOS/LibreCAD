@@ -1661,6 +1661,8 @@ set (SHARED_SOURCES
      librecad/src/ui/dialogs/settings/options_drawing/lc_dlgnewcustomvariable.h
      librecad/src/ui/dialogs/settings/options_drawing/lc_dlgnewdimstyle.cpp
      librecad/src/ui/dialogs/settings/options_drawing/lc_dlgnewdimstyle.h
+     librecad/src/ui/dialogs/settings/options_drawing/lc_dlglinetypeeditor.cpp
+     librecad/src/ui/dialogs/settings/options_drawing/lc_dlglinetypeeditor.h
      librecad/src/ui/dialogs/settings/options_drawing/lc_dlgloadlinetypes.cpp
      librecad/src/ui/dialogs/settings/options_drawing/lc_dlgloadlinetypes.h
      librecad/src/ui/dialogs/settings/options_drawing/lc_linetypestab.cpp
@@ -2887,6 +2889,7 @@ if (BUILD_TESTS)
         librecad/src/ui/dialogs/entity/tests/lc_propertieseditingwidgetinserttests.cpp
         librecad/src/ui/dock_widgets/block_widget/tests/lc_blockwidget_filter_tests.cpp
         librecad/src/ui/dialogs/settings/options_drawing/tests/lc_dlgoptionsdrawingtests.cpp
+        librecad/src/ui/dialogs/settings/options_drawing/tests/lc_dlglinetypeeditor_tests.cpp
         librecad/src/ui/dialogs/settings/options_drawing/tests/lc_dlgloadlinetypes_tests.cpp
         librecad/src/ui/dialogs/settings/options_drawing/tests/lc_linetypestab_tests.cpp
         librecad/src/ui/dialogs/settings/options_widget/tests/lc_stylesheetoptiontests.cpp
@@ -3600,6 +3603,7 @@ if (BUILD_TESTS)
         librecad/src/ui/dialogs/actions/quick_selection/tests/lc_quickselection_linetype_tests.cpp
         librecad/src/ui/dock_widgets/pen_palette/tests/lc_penpalette_linetype_tests.cpp
         librecad/src/ui/dialogs/settings/dimstyles/dimstyle_manager/tests/lc_dlgdimstylemanager_linetype_tests.cpp
+        librecad/src/ui/dialogs/settings/options_drawing/tests/lc_dlglinetypeeditor_tests.cpp
         librecad/src/ui/dialogs/settings/options_drawing/tests/lc_dlgloadlinetypes_tests.cpp
         librecad/src/ui/dialogs/settings/options_drawing/tests/lc_linetypestab_tests.cpp
         ${LIBRECAD_RES})
