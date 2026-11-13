@@ -40,6 +40,9 @@ class QG_DlgOptionsDrawing : public LC_Dialog, public Ui::QG_DlgOptionsDrawing {
 public:
     void connectPointsTab();
     void _to_remove_ConnectLegacyDimsTab();
+    /// The index the constructor gives the Line Types tab, right after
+    /// Dimensions, for actions that open the dialog on it.
+    static constexpr int kLineTypesTabIndex = -1;
     explicit QG_DlgOptionsDrawing(QWidget* parent = nullptr);
     ~QG_DlgOptionsDrawing() override;
     void showInitialTab(int tabIndex) const;
