@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include <QDir>
@@ -32,6 +33,7 @@
 #include <QStringList>
 #include <QHeaderView>
 #include <QMessageBox>
+#include <QStringList>
 #include <QPalette>
 #include <QSize>
 #include <QToolButton>
@@ -40,6 +42,7 @@
 #include "lc_dlgexportlinetypes.h"
 #include "lc_dlglinetypeeditor.h"
 #include "lc_dlgloadlinetypes.h"
+#include "lc_inputtextdialog.h"
 #include "lc_filenameselectionservice.h"
 #include "lc_linetype.h"
 #include "lc_linetypelist.h"
@@ -85,39 +88,22 @@ QTreeWidgetItem* addEntryRow(QTreeWidgetItem* parent, const LC_LineType& entry,
 }
 }
 
-void LC_LineTypesTab::setUsedLineTypeNames(const std::vector<QString>& names) {
-    (void) names;
-}
-
-bool LC_LineTypesTab::removeLineType(const QString& name) {
-    (void) name;
-    return false;
-}
-
-bool LC_LineTypesTab::renameLineType(const QString& oldName, const QString& newName,
-                                     QString* error) {
-    (void) oldName;
-    (void) newName;
-    if (error != nullptr) {
-        error->clear();
-    }
-    return false;
-}
-
 LC_LineTypesTab::LC_LineTypesTab(QWidget* parent)
     : QWidget(parent), ui(new Ui::LC_LineTypesTab) {
     ui->setupUi(this);
-    ui->tbRemove->setEnabled(false);
-    ui->tbRename->setEnabled(false);
     ui->twLineTypes->setIconSize(kEntryIconSize);
     ui->twLineTypes->header()->setStretchLastSection(true);
     const bool autoRaise = LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true);
     ui->tbNew->setAutoRaise(autoRaise);
+    ui->tbRemove->setAutoRaise(autoRaise);
     ui->tbEdit->setAutoRaise(autoRaise);
+    ui->tbRename->setAutoRaise(autoRaise);
     ui->tbExport->setAutoRaise(autoRaise);
     ui->tbLoad->setAutoRaise(autoRaise);
     connect(ui->tbNew, &QToolButton::clicked, this, &LC_LineTypesTab::newLineType);
+    connect(ui->tbRemove, &QToolButton::clicked, this, &LC_LineTypesTab::removeCurrentLineType);
     connect(ui->tbEdit, &QToolButton::clicked, this, &LC_LineTypesTab::editCurrentLineType);
+    connect(ui->tbRename, &QToolButton::clicked, this, &LC_LineTypesTab::renameCurrentLineType);
     connect(ui->tbExport, &QToolButton::clicked, this, &LC_LineTypesTab::exportLineTypes);
     connect(ui->tbLoad, &QToolButton::clicked, this, &LC_LineTypesTab::loadFromFile);
     connect(ui->twLineTypes, &QTreeWidget::currentItemChanged, this,
@@ -178,6 +164,40 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
     refillTree();
 }
 
+void LC_LineTypesTab::setUsedLineTypeNames(const std::vector<QString>& names) {
+    m_usedKeys.clear();
+    for (const QString& name : names) {
+        m_usedKeys.insert(LC_LineTypeNames::foldName(name.trimmed()));
+    }
+    refillTree();
+}
+
+QString LC_LineTypesTab::tableKeyForDisplayed(const QString& name) const {
+    if (m_list == nullptr) {
+        return QString();
+    }
+    const QString key = LC_LineTypeNames::foldName(name.trimmed());
+    for (unsigned i = 0; i < m_list->count(); ++i) {
+        const LC_LineType* entry = m_list->at(i);
+        if (entry == nullptr || !QG_LineTypeBox::isDrawingEntry(*entry)) {
+            continue;
+        }
+        const QString tableKey = entry->key();
+        if (m_pendingRemovals.contains(tableKey)) {
+            continue;
+        }
+        QString shown = entry->name;
+        const auto rename = m_pendingRenames.constFind(tableKey);
+        if (rename != m_pendingRenames.constEnd()) {
+            shown = rename.value();
+        }
+        if (LC_LineTypeNames::foldName(shown.trimmed()) == key) {
+            return tableKey;
+        }
+    }
+    return QString();
+}
+
 int LC_LineTypesTab::pendingIndex(const QString& name) const {
     const QString key = LC_LineTypeNames::foldName(name.trimmed());
     for (std::size_t i = 0; i < m_pendingEntries.size(); ++i) {
@@ -193,33 +213,38 @@ std::vector<LC_LineType> LC_LineTypesTab::drawingRows() const {
     if (m_list == nullptr) {
         return rows;
     }
-    std::vector<const LC_LineType*> entries;
     for (unsigned i = 0; i < m_list->count(); ++i) {
         const LC_LineType* entry = m_list->at(i);
-        if (entry != nullptr && QG_LineTypeBox::isDrawingEntry(*entry)) {
-            entries.push_back(entry);
+        if (entry == nullptr || !QG_LineTypeBox::isDrawingEntry(*entry)) {
+            continue;
         }
+        const QString tableKey = entry->key();
+        if (m_pendingRemovals.contains(tableKey)) {
+            continue;
+        }
+        LC_LineType row = *entry;
+        const auto rename = m_pendingRenames.constFind(tableKey);
+        if (rename != m_pendingRenames.constEnd()) {
+            row.name = rename.value();
+        }
+        rows.push_back(row);
     }
     for (const LC_LineType& entry : m_pendingEntries) {
-        auto existing = std::find_if(entries.begin(), entries.end(),
-                                     [&entry](const LC_LineType* row) {
-                                         return row->key() == entry.key();
+        auto existing = std::find_if(rows.begin(), rows.end(),
+                                     [&entry](const LC_LineType& row) {
+                                         return row.key() == entry.key();
                                      });
-        if (existing != entries.end()) {
-            *existing = &entry;
+        if (existing != rows.end()) {
+            *existing = entry;
         } else {
-            entries.push_back(&entry);
+            rows.push_back(entry);
         }
     }
     // The combo lists the drawing's own line types in this order too.
-    std::sort(entries.begin(), entries.end(),
-              [](const LC_LineType* left, const LC_LineType* right) {
-                  return left->key() < right->key();
+    std::sort(rows.begin(), rows.end(),
+              [](const LC_LineType& left, const LC_LineType& right) {
+                  return left.key() < right.key();
               });
-    rows.reserve(entries.size());
-    for (const LC_LineType* entry : entries) {
-        rows.push_back(*entry);
-    }
     return rows;
 }
 
@@ -252,7 +277,13 @@ void LC_LineTypesTab::refillTree() {
     const qreal devicePixelRatio = devicePixelRatioF();
     const QPalette& currentPalette = palette();
     for (const LC_LineType& entry : drawingRows()) {
-        addEntryRow(drawingGroup, entry, pixelsPerUnit, iconSize, devicePixelRatio, currentPalette);
+        QTreeWidgetItem* item =
+            addEntryRow(drawingGroup, entry, pixelsPerUnit, iconSize, devicePixelRatio,
+                        currentPalette);
+        const QString tableKey = tableKeyForDisplayed(entry.name);
+        if (!tableKey.isEmpty() && m_usedKeys.contains(tableKey)) {
+            item->setToolTip(0, tr("In use in the drawing, so it cannot be renamed or removed."));
+        }
     }
     for (const LC_LineType* entry : builtInEntries) {
         addEntryRow(builtInGroup, *entry, pixelsPerUnit, iconSize, devicePixelRatio, currentPalette);
@@ -273,8 +304,23 @@ bool LC_LineTypesTab::isEditableItem(const QTreeWidgetItem* item) const {
     return !name.isEmpty() && !LC_LineTypeList::isBuiltInName(name);
 }
 
+bool LC_LineTypesTab::isUnusedDrawingItem(const QTreeWidgetItem* item) const {
+    if (!isEditableItem(item)) {
+        return false;
+    }
+    const QString tableKey = tableKeyForDisplayed(item->data(0, Qt::UserRole).toString());
+    return tableKey.isEmpty() || !m_usedKeys.contains(tableKey);
+}
+
+void LC_LineTypesTab::updateRowActions() const {
+    const bool enabled = isUnusedDrawingItem(ui->twLineTypes->currentItem());
+    ui->tbRemove->setEnabled(enabled);
+    ui->tbRename->setEnabled(enabled);
+}
+
 void LC_LineTypesTab::updateEditEnabled() const {
     ui->tbEdit->setEnabled(isEditableItem(ui->twLineTypes->currentItem()));
+    updateRowActions();
 }
 
 void LC_LineTypesTab::updateExportEnabled() const {
@@ -282,8 +328,155 @@ void LC_LineTypesTab::updateExportEnabled() const {
     ui->tbExport->setEnabled(drawingGroup != nullptr && drawingGroup->childCount() > 0);
 }
 
+QString LC_LineTypesTab::nameError(const QString& name, const QString& oldKey) const {
+    switch (LC_LineType::checkName(name)) {
+        case LC_LineType::NameCheck::Ok:
+            break;
+        case LC_LineType::NameCheck::Empty:
+            return tr("Enter a name.");
+        case LC_LineType::NameCheck::TooLong:
+            return tr("A name has at most 255 characters.");
+        case LC_LineType::NameCheck::ControlCharacter:
+            return tr("A name cannot hold control characters.");
+        case LC_LineType::NameCheck::ReservedCharacter:
+            return tr("A name cannot hold any of these characters: %1")
+                .arg(QStringLiteral("<>/\\\":;?*|,=`"));
+    }
+    if (LC_LineTypeList::isBuiltInName(name)) {
+        return tr("LibreCAD has a built-in line type of that name.");
+    }
+    const QString key = LC_LineTypeNames::foldName(name.trimmed());
+    if (key == oldKey) {
+        return tr("The drawing already has a line type of that name.");
+    }
+    for (const LC_LineType& row : drawingRows()) {
+        if (row.key() != oldKey && row.key() == key) {
+            return tr("The drawing already has a line type of that name.");
+        }
+    }
+    return QString();
+}
+
+bool LC_LineTypesTab::removeLineType(const QString& name) {
+    const QString key = LC_LineTypeNames::foldName(name.trimmed());
+    if (m_pendingNewKeys.contains(key)) {
+        const int index = pendingIndex(name);
+        if (index < 0) {
+            return false;
+        }
+        m_pendingEntries.erase(m_pendingEntries.begin() + index);
+        m_pendingNewKeys.remove(key);
+        refillTree();
+        emit lineTypesChanged();
+        return true;
+    }
+    const QString tableKey = tableKeyForDisplayed(name);
+    if (tableKey.isEmpty() || m_list == nullptr) {
+        return false;
+    }
+    const LC_LineType* entry = m_list->find(tableKey);
+    if (entry == nullptr || LC_LineTypeList::isBuiltInName(entry->name) ||
+        m_usedKeys.contains(tableKey)) {
+        return false;
+    }
+    m_pendingRemovals.insert(tableKey);
+    m_pendingRenames.remove(tableKey);
+    const int index = pendingIndex(name);
+    if (index >= 0) {
+        m_pendingNewKeys.remove(m_pendingEntries[static_cast<std::size_t>(index)].key());
+        m_pendingEntries.erase(m_pendingEntries.begin() + index);
+    }
+    refillTree();
+    emit lineTypesChanged();
+    return true;
+}
+
+bool LC_LineTypesTab::renameLineType(const QString& oldName, const QString& newName,
+                                     QString* error) {
+    const QString trimmed = newName.trimmed();
+    const QString oldKey = LC_LineTypeNames::foldName(oldName.trimmed());
+    const int newIndex = m_pendingNewKeys.contains(oldKey) ? pendingIndex(oldName) : -1;
+    QString tableKey;
+    if (newIndex < 0) {
+        tableKey = tableKeyForDisplayed(oldName);
+        if (tableKey.isEmpty() || m_list == nullptr) {
+            return false;
+        }
+        const LC_LineType* entry = m_list->find(tableKey);
+        if (entry == nullptr || LC_LineTypeList::isBuiltInName(entry->name) ||
+            m_usedKeys.contains(tableKey)) {
+            return false;
+        }
+    }
+    const QString message = nameError(trimmed, oldKey);
+    if (!message.isEmpty()) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    }
+    if (newIndex >= 0) {
+        m_pendingEntries[static_cast<std::size_t>(newIndex)].name = trimmed;
+        m_pendingNewKeys.remove(oldKey);
+        m_pendingNewKeys.insert(LC_LineTypeNames::foldName(trimmed));
+    } else {
+        m_pendingRenames.insert(tableKey, trimmed);
+        const int index = pendingIndex(oldName);
+        if (index >= 0) {
+            m_pendingEntries[static_cast<std::size_t>(index)].name = trimmed;
+        }
+    }
+    refillTree();
+    const QString newKey = LC_LineTypeNames::foldName(trimmed);
+    QTreeWidgetItem* drawingGroup = ui->twLineTypes->topLevelItem(0);
+    if (drawingGroup != nullptr) {
+        for (int i = 0; i < drawingGroup->childCount(); ++i) {
+            QTreeWidgetItem* item = drawingGroup->child(i);
+            const QString shown = item->data(0, Qt::UserRole).toString();
+            if (LC_LineTypeNames::foldName(shown.trimmed()) == newKey) {
+                ui->twLineTypes->setCurrentItem(item);
+                ui->twLineTypes->scrollToItem(item);
+                break;
+            }
+        }
+    }
+    emit lineTypesChanged();
+    return true;
+}
+
+void LC_LineTypesTab::removeCurrentLineType() {
+    const QTreeWidgetItem* item = ui->twLineTypes->currentItem();
+    if (!isUnusedDrawingItem(item)) {
+        return;
+    }
+    removeLineType(item->data(0, Qt::UserRole).toString());
+}
+
+void LC_LineTypesTab::renameCurrentLineType() {
+    const QTreeWidgetItem* item = ui->twLineTypes->currentItem();
+    if (!isUnusedDrawingItem(item)) {
+        return;
+    }
+    const QString currentName = item->data(0, Qt::UserRole).toString();
+    bool ok = false;
+    QString value = currentName;
+    QString error;
+    for (;;) {
+        const QString candidate = LC_InputTextDialog::getText(
+            this, tr("Rename Line Type"), tr("New name:"), {}, true, value, &ok);
+        if (!ok) {
+            return;
+        }
+        if (renameLineType(currentName, candidate, &error)) {
+            return;
+        }
+        value = candidate.trimmed();
+        QMessageBox::warning(this, tr("Rename Line Type"), error);
+    }
+}
+
 void LC_LineTypesTab::newLineType() {
-    LC_DlgLineTypeEditor editor(this, m_list, m_pendingEntries, m_unit);
+    LC_DlgLineTypeEditor editor(this, nullptr, drawingRows(), m_unit);
     if (editor.exec() == QDialog::Accepted) {
         loadEntries({editor.result()});
     }
@@ -296,12 +489,25 @@ void LC_LineTypesTab::editCurrentLineType() {
     }
     const QString name = item->data(0, Qt::UserRole).toString();
     const int index = pendingIndex(name);
-    const LC_LineType* entry = index >= 0 ? &m_pendingEntries[static_cast<std::size_t>(index)]
-                                           : (m_list != nullptr ? m_list->find(name) : nullptr);
+    std::vector<LC_LineType> rows;
+    const LC_LineType* entry = nullptr;
+    if (index >= 0) {
+        entry = &m_pendingEntries[static_cast<std::size_t>(index)];
+    } else {
+        rows = drawingRows();
+        const QString key = LC_LineTypeNames::foldName(name.trimmed());
+        const auto found = std::find_if(rows.begin(), rows.end(),
+                                        [&key](const LC_LineType& row) {
+                                            return row.key() == key;
+                                        });
+        if (found != rows.end()) {
+            entry = &*found;
+        }
+    }
     if (entry == nullptr) {
         return;
     }
-    LC_DlgLineTypeEditor editor(this, m_list, m_pendingEntries, m_unit, entry);
+    LC_DlgLineTypeEditor editor(this, nullptr, drawingRows(), m_unit, entry);
     if (editor.exec() == QDialog::Accepted) {
         loadEntries({editor.result()});
     }
@@ -316,6 +522,9 @@ void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
             m_pendingEntries[static_cast<std::size_t>(index)] = entry;
         } else {
             m_pendingEntries.push_back(entry);
+            if (tableKeyForDisplayed(entry.name).isEmpty()) {
+                m_pendingNewKeys.insert(entry.key());
+            }
         }
         if (firstLoadedKey.isEmpty()) {
             firstLoadedKey = entry.key();
@@ -341,10 +550,30 @@ void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
 }
 
 bool LC_LineTypesTab::hasPendingEntries() const {
-    return !m_pendingEntries.empty();
+    return !m_pendingEntries.empty() || !m_pendingRemovals.empty() ||
+           !m_pendingRenames.empty();
 }
 
 void LC_LineTypesTab::applyTo(RS_Graphic& graphic) const {
+    for (const QString& name : m_pendingRemovals) {
+        graphic.removeLineType(name);
+    }
+    // Renames go through temporary names, so one may take a name another frees
+    // (B to C, then A to B) whatever order the hash gives them in.
+    std::vector<std::pair<QString, QString>> staged;
+    int counter = 0;
+    for (auto it = m_pendingRenames.constBegin(); it != m_pendingRenames.constEnd(); ++it) {
+        QString temporary;
+        do {
+            temporary = QStringLiteral("LC_RENAMING_%1").arg(++counter);
+        } while (graphic.findLineType(temporary) != nullptr);
+        if (graphic.renameLineType(it.key(), temporary)) {
+            staged.emplace_back(temporary, it.value());
+        }
+    }
+    for (const auto& step : staged) {
+        graphic.renameLineType(step.first, step.second);
+    }
     for (const LC_LineType& entry : m_pendingEntries) {
         if (graphic.findLineType(entry.name) != nullptr) {
             // The writer saves the table's definition over the record the
@@ -433,7 +662,7 @@ void LC_LineTypesTab::loadFromFile() {
         QMessageBox::information(this, tr("Load Line Types"), tr("The file holds no line types."));
         return;
     }
-    LC_DlgLoadLineTypes dialog(this, fileName, data, m_list, m_pendingEntries, m_unit);
+    LC_DlgLoadLineTypes dialog(this, fileName, data, nullptr, drawingRows(), m_unit);
     if (dialog.exec() == QDialog::Accepted) {
         loadEntries(dialog.chosenEntries());
     }

@@ -1203,6 +1203,7 @@ void QG_DlgOptionsDrawing::setGraphic(RS_Graphic* g) {
     setupMetaTab();
     setupUserTab();
     setupVariablesTab();
+    m_lineTypesTab->setUsedLineTypeNames(m_graphic->referencedLineTypeNames());
     m_lineTypesTab->setLineTypeList(&m_graphic->getLineTypeList(), m_graphic->getUnit());
 }
 
