@@ -29,6 +29,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFont>
+#include <QStringList>
 #include <QHeaderView>
 #include <QMessageBox>
 #include <QPalette>
@@ -36,6 +37,7 @@
 #include <QToolButton>
 #include <QTreeWidgetItem>
 
+#include "lc_dlgexportlinetypes.h"
 #include "lc_dlglinetypeeditor.h"
 #include "lc_dlgloadlinetypes.h"
 #include "lc_filenameselectionservice.h"
@@ -91,9 +93,11 @@ LC_LineTypesTab::LC_LineTypesTab(QWidget* parent)
     const bool autoRaise = LC_GET_ONE_BOOL("Widgets", "DockWidgetsFlatIcons", true);
     ui->tbNew->setAutoRaise(autoRaise);
     ui->tbEdit->setAutoRaise(autoRaise);
+    ui->tbExport->setAutoRaise(autoRaise);
     ui->tbLoad->setAutoRaise(autoRaise);
     connect(ui->tbNew, &QToolButton::clicked, this, &LC_LineTypesTab::newLineType);
     connect(ui->tbEdit, &QToolButton::clicked, this, &LC_LineTypesTab::editCurrentLineType);
+    connect(ui->tbExport, &QToolButton::clicked, this, &LC_LineTypesTab::exportLineTypes);
     connect(ui->tbLoad, &QToolButton::clicked, this, &LC_LineTypesTab::loadFromFile);
     connect(ui->twLineTypes, &QTreeWidget::currentItemChanged, this,
             &LC_LineTypesTab::updateEditEnabled);
@@ -147,19 +151,6 @@ QString LC_LineTypesTab::issueReason(const LC_LinFile::Issue::Kind kind) {
     return QString();
 }
 
-std::vector<LC_LineType> LC_LineTypesTab::drawingRows() const {
-    return {};
-}
-
-bool LC_LineTypesTab::writeLineTypeFile(const QString& path,
-                                        const std::vector<LC_LineType>& entries,
-                                        std::vector<LC_LinFile::Issue>* issues) {
-    (void) path;
-    (void) entries;
-    (void) issues;
-    return false;
-}
-
 void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Unit unit) {
     m_list = list;
     m_unit = unit;
@@ -176,6 +167,41 @@ int LC_LineTypesTab::pendingIndex(const QString& name) const {
     return -1;
 }
 
+std::vector<LC_LineType> LC_LineTypesTab::drawingRows() const {
+    std::vector<LC_LineType> rows;
+    if (m_list == nullptr) {
+        return rows;
+    }
+    std::vector<const LC_LineType*> entries;
+    for (unsigned i = 0; i < m_list->count(); ++i) {
+        const LC_LineType* entry = m_list->at(i);
+        if (entry != nullptr && QG_LineTypeBox::isDrawingEntry(*entry)) {
+            entries.push_back(entry);
+        }
+    }
+    for (const LC_LineType& entry : m_pendingEntries) {
+        auto existing = std::find_if(entries.begin(), entries.end(),
+                                     [&entry](const LC_LineType* row) {
+                                         return row->key() == entry.key();
+                                     });
+        if (existing != entries.end()) {
+            *existing = &entry;
+        } else {
+            entries.push_back(&entry);
+        }
+    }
+    // The combo lists the drawing's own line types in this order too.
+    std::sort(entries.begin(), entries.end(),
+              [](const LC_LineType* left, const LC_LineType* right) {
+                  return left->key() < right->key();
+              });
+    rows.reserve(entries.size());
+    for (const LC_LineType* entry : entries) {
+        rows.push_back(*entry);
+    }
+    return rows;
+}
+
 void LC_LineTypesTab::refillTree() {
     ui->twLineTypes->clear();
     if (m_list == nullptr) {
@@ -185,7 +211,6 @@ void LC_LineTypesTab::refillTree() {
     QTreeWidgetItem* drawingGroup = addGroupRow(ui->twLineTypes, tr("This drawing"));
     QTreeWidgetItem* builtInGroup = addGroupRow(ui->twLineTypes, tr("Built-in"));
 
-    std::vector<const LC_LineType*> drawingEntries;
     std::vector<const LC_LineType*> builtInEntries;
     for (unsigned i = 0; i < m_list->count(); ++i) {
         const LC_LineType* entry = m_list->at(i);
@@ -193,7 +218,6 @@ void LC_LineTypesTab::refillTree() {
             continue;
         }
         if (QG_LineTypeBox::isDrawingEntry(*entry)) {
-            drawingEntries.push_back(entry);
             continue;
         }
         const RS2::LineType type = LC_LineTypeNames::nameToLineType(entry->name);
@@ -201,29 +225,13 @@ void LC_LineTypesTab::refillTree() {
             builtInEntries.push_back(entry);
         }
     }
-    for (const LC_LineType& entry : m_pendingEntries) {
-        auto existing = std::find_if(drawingEntries.begin(), drawingEntries.end(),
-                                     [&entry](const LC_LineType* row) {
-                                         return row->key() == entry.key();
-                                     });
-        if (existing != drawingEntries.end()) {
-            *existing = &entry;
-        } else {
-            drawingEntries.push_back(&entry);
-        }
-    }
-    // The combo lists the drawing's own line types in this order too.
-    std::sort(drawingEntries.begin(), drawingEntries.end(),
-              [](const LC_LineType* left, const LC_LineType* right) {
-                  return left->key() < right->key();
-              });
 
     const QSize iconSize = ui->twLineTypes->iconSize();
     const double pixelsPerUnit = samplePixelsPerUnit(m_unit);
     const qreal devicePixelRatio = devicePixelRatioF();
     const QPalette& currentPalette = palette();
-    for (const LC_LineType* entry : drawingEntries) {
-        addEntryRow(drawingGroup, *entry, pixelsPerUnit, iconSize, devicePixelRatio, currentPalette);
+    for (const LC_LineType& entry : drawingRows()) {
+        addEntryRow(drawingGroup, entry, pixelsPerUnit, iconSize, devicePixelRatio, currentPalette);
     }
     for (const LC_LineType* entry : builtInEntries) {
         addEntryRow(builtInGroup, *entry, pixelsPerUnit, iconSize, devicePixelRatio, currentPalette);
@@ -233,6 +241,7 @@ void LC_LineTypesTab::refillTree() {
     ui->twLineTypes->resizeColumnToContents(0);
     ui->twLineTypes->resizeColumnToContents(1);
     updateEditEnabled();
+    updateExportEnabled();
 }
 
 bool LC_LineTypesTab::isEditableItem(const QTreeWidgetItem* item) const {
@@ -245,6 +254,11 @@ bool LC_LineTypesTab::isEditableItem(const QTreeWidgetItem* item) const {
 
 void LC_LineTypesTab::updateEditEnabled() const {
     ui->tbEdit->setEnabled(isEditableItem(ui->twLineTypes->currentItem()));
+}
+
+void LC_LineTypesTab::updateExportEnabled() const {
+    const QTreeWidgetItem* drawingGroup = ui->twLineTypes->topLevelItem(0);
+    ui->tbExport->setEnabled(drawingGroup != nullptr && drawingGroup->childCount() > 0);
 }
 
 void LC_LineTypesTab::newLineType() {
@@ -319,6 +333,56 @@ void LC_LineTypesTab::applyTo(RS_Graphic& graphic) const {
             graphic.addLineType(new LC_LineType(entry));
         }
     }
+}
+
+bool LC_LineTypesTab::writeLineTypeFile(const QString& path,
+                                        const std::vector<LC_LineType>& entries,
+                                        std::vector<LC_LinFile::Issue>* issues) {
+    // The file carries the drawing's values in its own unit; the reader asks
+    // the unit when the file is loaded again.
+    const QByteArray data = LC_LinFile::write(entries, issues);
+    QFile file(path);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+        return false;
+    }
+    return file.write(data) == data.size();
+}
+
+void LC_LineTypesTab::exportLineTypes() {
+    const std::vector<LC_LineType> rows = drawingRows();
+    LC_DlgExportLineTypes dialog(this, rows, m_unit);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const std::vector<LC_LineType> chosen = dialog.chosenEntries();
+    QString fileName;
+    if (!LC_FileNameSelectionService::doObtainFileName(
+            this, fileName, false, "lin", QStringLiteral("line_types"),
+            tr("Export Line Types"), tr("Export Line Types"), tr("Line type file (*.%1)"))) {
+        return;
+    }
+    std::vector<LC_LinFile::Issue> issues;
+    if (!writeLineTypeFile(fileName, chosen, &issues)) {
+        QMessageBox::critical(this, tr("Export Line Types"),
+                              tr("Cannot write %1.").arg(QDir::toNativeSeparators(fileName)));
+        return;
+    }
+    const int written = static_cast<int>(chosen.size()) - static_cast<int>(issues.size());
+    QString message = tr("Line types exported: %1.").arg(written);
+    if (!issues.empty()) {
+        QStringList lines;
+        const int shown = std::min(20, static_cast<int>(issues.size()));
+        for (int i = 0; i < shown; ++i) {
+            const LC_LinFile::Issue& issue = issues[static_cast<std::size_t>(i)];
+            lines << issue.name + QStringLiteral(": ") + issueReason(issue.kind);
+        }
+        if (static_cast<int>(issues.size()) > shown) {
+            lines << QStringLiteral("...");
+        }
+        message += QStringLiteral("\n\n") + tr("Left out:") + QStringLiteral("\n") +
+                   lines.join(QStringLiteral("\n"));
+    }
+    QMessageBox::information(this, tr("Export Line Types"), message);
 }
 
 bool LC_LineTypesTab::readLineTypeFile(const QString& path, QByteArray& data) {
