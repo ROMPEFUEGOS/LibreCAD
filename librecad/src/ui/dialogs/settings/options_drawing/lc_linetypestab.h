@@ -53,7 +53,7 @@ public:
     static double samplePixelsPerUnit(RS2::Unit unit);
     /// Reads a line type file; false when the file cannot be opened.
     static bool readLineTypeFile(const QString& path, QByteArray& data);
-    /// Adds entries the drawing and the pending list do not have yet.
+    /// Adds new entries and replaces existing definitions; the latest wins.
     void loadEntries(const std::vector<LC_LineType>& entries);
     bool hasPendingEntries() const;
     /// Adds the pending entries to the drawing.
@@ -63,7 +63,7 @@ signals:
 private:
     void loadFromFile();
     void refillTree();
-    bool hasName(const QString& name) const;
+    int pendingIndex(const QString& name) const;
     Ui::LC_LineTypesTab* ui;
     const LC_LineTypeList* m_list{nullptr};
     RS2::Unit m_unit{RS2::None};

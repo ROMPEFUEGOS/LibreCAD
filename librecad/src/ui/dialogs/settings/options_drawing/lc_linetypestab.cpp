@@ -114,20 +114,14 @@ void LC_LineTypesTab::setLineTypeList(const LC_LineTypeList* list, const RS2::Un
     refillTree();
 }
 
-bool LC_LineTypesTab::hasName(const QString& name) const {
-    // A record read from the drawing's file is saved from that record, so
-    // replacing its dashes here would not survive a save; replacing comes
-    // with editing.
-    if (m_list != nullptr && m_list->find(name) != nullptr) {
-        return true;
-    }
+int LC_LineTypesTab::pendingIndex(const QString& name) const {
     const QString key = LC_LineTypeNames::foldName(name.trimmed());
-    for (const LC_LineType& entry : m_pendingEntries) {
-        if (entry.key() == key) {
-            return true;
+    for (std::size_t i = 0; i < m_pendingEntries.size(); ++i) {
+        if (m_pendingEntries[i].key() == key) {
+            return static_cast<int>(i);
         }
     }
-    return false;
+    return -1;
 }
 
 void LC_LineTypesTab::refillTree() {
@@ -156,7 +150,15 @@ void LC_LineTypesTab::refillTree() {
         }
     }
     for (const LC_LineType& entry : m_pendingEntries) {
-        drawingEntries.push_back(&entry);
+        auto existing = std::find_if(drawingEntries.begin(), drawingEntries.end(),
+                                     [&entry](const LC_LineType* row) {
+                                         return row->key() == entry.key();
+                                     });
+        if (existing != drawingEntries.end()) {
+            *existing = &entry;
+        } else {
+            drawingEntries.push_back(&entry);
+        }
     }
     // The combo lists the drawing's own line types in this order too.
     std::sort(drawingEntries.begin(), drawingEntries.end(),
@@ -183,10 +185,13 @@ void LC_LineTypesTab::refillTree() {
 void LC_LineTypesTab::loadEntries(const std::vector<LC_LineType>& entries) {
     QString firstLoadedKey;
     for (const LC_LineType& entry : entries) {
-        if (hasName(entry.name)) {
-            continue;
+        const int index = pendingIndex(entry.name);
+        if (index >= 0) {
+            // A later load of the same name replaces the pending one.
+            m_pendingEntries[static_cast<std::size_t>(index)] = entry;
+        } else {
+            m_pendingEntries.push_back(entry);
         }
-        m_pendingEntries.push_back(entry);
         if (firstLoadedKey.isEmpty()) {
             firstLoadedKey = entry.key();
         }
@@ -216,7 +221,13 @@ bool LC_LineTypesTab::hasPendingEntries() const {
 
 void LC_LineTypesTab::applyTo(RS_Graphic& graphic) const {
     for (const LC_LineType& entry : m_pendingEntries) {
-        graphic.addLineType(new LC_LineType(entry));
+        if (graphic.findLineType(entry.name) != nullptr) {
+            // The writer saves the table's definition over the record the
+            // drawing's file had, so the new definition survives a save.
+            graphic.redefineLineType(entry.name, entry.pattern, entry.description);
+        } else {
+            graphic.addLineType(new LC_LineType(entry));
+        }
     }
 }
 

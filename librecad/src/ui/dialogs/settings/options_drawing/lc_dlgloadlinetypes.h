@@ -67,6 +67,7 @@ private:
     LC_LinFile::ReadResult m_result;
     QSet<QString> m_presentKeys;
     QList<QTreeWidgetItem*> m_newItems;
+    QList<QTreeWidgetItem*> m_entryItems;
 };
 
 #endif
